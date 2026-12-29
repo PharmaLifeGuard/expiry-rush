@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Expiry Rush</title>
+<meta name="description" content="A quick browser game about picking the right medicine box before it expires.">
+<style>
+  :root {
+    --wall: #dfe9e4; --ink: #17332d; --soft: #48645c; --shelf: #a8663a; --shelf-dark: #7c4726;
+    --card: #ffffff; --good: #1c7a4d; --bad: #b3261e; --go: #17332d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--wall); color: var(--ink);
+    font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; font-size: 17px; line-height: 1.45;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { margin: 0; font-size: 30px; line-height: 1.1; }
+  h2 { margin: 0 0 8px; font-size: 26px; line-height: 1.2; }
+  .top { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; justify-content: space-between; }
+  .stats { display: flex; gap: 20px; font-variant-numeric: tabular-nums; }
+  .stats b { font-size: 20px; }
+  .panel { background: var(--card); border-radius: 10px; padding: 24px; margin-top: 20px; }
+  .panel ol { padding-left: 22px; margin: 12px 0 20px; }
+  .panel li { margin-bottom: 6px; }
+  .order { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; align-items: end; margin-top: 20px; }
+  .order .want { font-size: 28px; font-weight: 700; line-height: 1.15; }
+  .order .today { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .label { color: var(--soft); font-size: 15px; }
+  .bar { height: 10px; background: #c3d3cc; border-radius: 5px; margin: 14px 0 20px; overflow: hidden; }
+  .bar div { height: 100%; width: 100%; background: var(--ink); transform-origin: left; }
+  .bar.low div { background: var(--bad); }
+  .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); column-gap: 0; }
+  .slot { padding: 14px 7px 0; border-bottom: 12px solid var(--shelf); box-shadow: 0 4px 0 var(--shelf-dark); margin-bottom: 14px; }
+  .box {
+    display: block; width: 100%; min-height: 104px; padding: 0; text-align: left; cursor: pointer;
+    background: var(--card); color: var(--ink); border: 2px solid var(--ink); border-bottom: 0;
+    border-radius: 4px 4px 0 0; font: inherit; overflow: hidden;
+  }
+  .box .name { display: block; padding: 8px 10px; font-weight: 700; color: #fff; }
+  .box .exp { display: block; padding: 8px 10px 10px; }
+  .box .exp b { display: block; font-size: 21px; font-variant-numeric: tabular-nums; }
+  .box:hover:not(:disabled) { transform: translateY(-4px); }
+  .box:disabled { cursor: default; }
+  .box.right { outline: 5px solid var(--good); outline-offset: -2px; }
+  .box.wrong { outline: 5px solid var(--bad); outline-offset: -2px; }
+  .action {
+    font: inherit; font-weight: 700; padding: 12px 22px; min-height: 48px; border-radius: 8px;
+    border: 2px solid var(--go); background: var(--go); color: #fff; cursor: pointer;
+  }
+  .action.plain { background: transparent; color: var(--go); }
+  .action.right { background: var(--good); border-color: var(--good); color: #fff; }
+  .action:disabled { cursor: default; }
+  .foot { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-top: 8px; }
+  .msg { flex: 1 1 260px; min-height: 50px; display: flex; align-items: center; font-weight: 700; }
+  .msg.good { color: var(--good); } .msg.bad { color: var(--bad); }
+  button:focus-visible { outline: 4px solid #d98200; outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 480px) {
+    main { padding: 12px 12px 20px; }
+    .order { margin-top: 10px; }
+    .bar { margin: 10px 0; }
+    .shelf { grid-template-columns: repeat(3, 1fr); }
+    .slot { padding: 8px 4px 0; border-bottom-width: 8px; margin-bottom: 8px; }
+    .box { min-height: 84px; }
+    .box .name { padding: 5px 7px; font-size: 15px; }
+    .box .exp { padding: 5px 7px 6px; font-size: 14px; }
+    .box .exp b { font-size: 18px; }
+    .msg { flex-basis: 150px; font-size: 15px; }
+    .foot { flex-wrap: nowrap; }
+    .foot .action { flex: none; padding: 10px 14px; }
+  }
+  @media (prefers-reduced-motion: no-preference) { .box { transition: transform .12s; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Expiry Rush</h1>
+    <div class="stats">
+      <span>Score <b id="score">0</b></span>
+      <span>Lives <b id="lives">3</b></span>
+      <span>Best <b id="best">0</b></span>
+    </div>
+  </div>
+
+  <section class="panel" id="intro">
+    <h2>Pick the box that expires first</h2>
+    <ol>
+      <li>Read which medicine the customer wants.</li>
+      <li>Tap that medicine's box with the earliest expiry date.</li>
+      <li>Never hand over an expired box. A box is good until the end of its expiry month.</li>
+      <li>If every box of that medicine has expired, tap <b>Out of stock</b>.</li>
+    </ol>
+    <button class="action" id="start">Start game</button>
+  </section>
+
+  <section id="game" hidden>
+    <div class="order">
+      <div><div class="label">Customer wants</div><div class="want" id="want"></div></div>
+      <div><div class="label">Today is</div><div class="today" id="today"></div></div>
+    </div>
+    <div class="bar" id="bar"><div id="fill"></div></div>
+    <div class="shelf" id="shelf"></div>
+    <div class="foot">
+      <button class="action plain" id="none">Out of stock</button>
+      <div class="msg" id="msg" role="status"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="over" hidden>
+    <h2 id="result"></h2>
+    <p id="summary"></p>
+    <button class="action" id="again">Play again</button>
+  </section>
+</main>
+
+<script>
+// Change these to tune the game. All medicine names are invented.
+const MEDICINES = [
+  { name: "Zorbinal", color: "#a3324b" },
+  { name: "Quellix", color: "#1f5f99" },
+  { name: "Mirafen", color: "#6a4397" },
+  { name: "Toluvex", color: "#8a5200" },
+  { name: "Brindol", color: "#20705c" }
+];
+const START_LIVES = 3;
+const START_SECONDS = 12;
+const FASTEST_SECONDS = 5;
+
+const $ = id => document.getElementById(id);
+const rand = n => Math.floor(Math.random() * n);
+const shuffle = list => {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = rand(i + 1);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+};
+
+// Months are stored as one number: year * 12 + month (0 to 11).
+const showMonth = m => String(m % 12 + 1).padStart(2, "0") + "/" + Math.floor(m / 12);
+
+// The correct box: right medicine, not expired, earliest date. null = out of stock.
+function correctBox(boxes, want, today) {
+  return boxes
+    .filter(b => b.med === want && b.exp >= today)
+    .sort((a, b) => a.exp - b.exp)[0] || null;
+}
+
+function makeRound(served, today) {
+  const kinds = Math.min(2 + Math.floor(served / 4), MEDICINES.length);
+  const count = Math.min(4 + Math.floor(served / 2), 12);
+  const meds = shuffle([...MEDICINES]).slice(0, kinds);
+  const want = meds[0];
+  const outOfStock = served > 2 && Math.random() < 0.18;
+  const used = new Set();
+  const boxes = [];
+  for (let i = 0; i < count; i++) {
+    const med = i < 2 ? want : meds[rand(kinds)];
+    let exp;
+    do {
+      if (med === want && outOfStock) exp = today - 1 - rand(14);
+      else if (i === 0) exp = today + rand(18);
+      else exp = today - 6 + rand(26);
+    } while (used.has(med.name + exp));
+    used.add(med.name + exp);
+    boxes.push({ med, exp });
+  }
+  return { want, boxes: shuffle(boxes) };
+}
+
+let state, frame, nextTimer;
+let best = 0;
+try { best = Number(localStorage.getItem("expiry-rush-best")) || 0; } catch (e) {}
+$("best").textContent = best;
+
+function start() {
+  clearTimeout(nextTimer);
+  const now = new Date();
+  state = { score: 0, lives: START_LIVES, served: 0, today: now.getFullYear() * 12 + now.getMonth() };
+  $("intro").hidden = $("over").hidden = true;
+  $("game").hidden = false;
+  nextOrder();
+}
+
+function nextOrder() {
+  state.round = makeRound(state.served, state.today);
+  state.limit = Math.max(FASTEST_SECONDS, START_SECONDS - state.served * 0.35) * 1000;
+  state.left = state.limit;
+  state.last = performance.now();
+  state.open = true;
+  $("score").textContent = state.score;
+  $("lives").textContent = state.lives;
+  $("want").textContent = state.round.want.name;
+  $("today").textContent = showMonth(state.today);
+  $("msg").textContent = "";
+  $("msg").className = "msg";
+  $("none").disabled = false;
+  $("none").className = "action plain";
+  $("shelf").replaceChildren(...state.round.boxes.map(box => {
+    const slot = document.createElement("div");
+    slot.className = "slot";
+    const btn = document.createElement("button");
+    btn.className = "box";
+    const name = document.createElement("span");
+    name.className = "name";
+    name.style.background = box.med.color;
+    name.textContent = box.med.name;
+    const exp = document.createElement("span");
+    exp.className = "exp";
+    exp.append("Expires");
+    const date = document.createElement("b");
+    date.textContent = showMonth(box.exp);
+    exp.append(date);
+    btn.append(name, exp);
+    btn.onclick = () => answer(box);
+    box.el = btn;
+    slot.append(btn);
+    return slot;
+  }));
+  cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(tick);
+}
+
+function tick(now) {
+  if (!state.open) return;
+  // Cap each step so switching browser tabs does not use up the clock.
+  state.left -= Math.min(Math.max(now - state.last, 0), 100);
+  state.last = now;
+  const part = Math.max(0, state.left / state.limit);
+  $("fill").style.transform = "scaleX(" + part + ")";
+  $("bar").classList.toggle("low", part < 0.3);
+  if (state.left <= 0) return answer(undefined);
+  frame = requestAnimationFrame(tick);
+}
+
+// picked is a box, null for "Out of stock", or undefined when time ran out.
+function answer(picked) {
+  if (!state.open) return;
+  state.open = false;
+  const { want, boxes } = state.round;
+  const right = correctBox(boxes, want, state.today);
+  const ok = picked === right;
+  boxes.forEach(b => b.el.disabled = true);
+  $("none").disabled = true;
+  if (right) right.el.classList.add("right"); else $("none").classList.add("right");
+
+  let text;
+  if (ok) {
+    const points = 10 + Math.round(10 * state.left / state.limit);
+    state.score += points;
+    state.served++;
+    text = "Correct, +" + points;
+  } else {
+    state.lives--;
+    if (picked) picked.el.classList.add("wrong");
+    if (picked === undefined) text = "Time ran out.";
+    else if (picked === null) text = "There is a good box on the shelf.";
+    else if (picked.med !== want) text = "That is " + picked.med.name + ", not " + want.name + ".";
+    else if (picked.exp < state.today) text = "That box has expired.";
+    else text = "Another box expires sooner.";
+    if (!right) text += " This one was out of stock.";
+  }
+  $("msg").textContent = text;
+  $("msg").className = "msg " + (ok ? "good" : "bad");
+  $("score").textContent = state.score;
+  $("lives").textContent = state.lives;
+  nextTimer = setTimeout(state.lives > 0 ? nextOrder : finish, ok ? 700 : 2200);
+}
+
+function finish() {
+  const record = state.score > best;
+  if (record) {
+    best = state.score;
+    try { localStorage.setItem("expiry-rush-best", best); } catch (e) {}
+  }
+  $("best").textContent = best;
+  $("game").hidden = true;
+  $("over").hidden = false;
+  $("result").textContent = (record ? "New best score: " : "Final score: ") + state.score;
+  $("summary").textContent = "Customers served correctly: " + state.served;
+  $("again").focus();
+}
+
+$("start").onclick = start;
+$("again").onclick = start;
+$("none").onclick = () => answer(null);
+</script>
+</body>
+</html>
